@@ -1,29 +1,19 @@
 <?php
-
 /**
- * production_mode => 'auto' or 'fast'
- * It sets BladeOne:: MODE to either MODE_AUTO or MODE_FAST
+ * Part of the Zap PHP Framework.
  */
 
 return [
-    'long_name' => 'Zap PHP Framework',
-    'short_name' => 'ZapPHP',
-    'session' => read_env('SESSION_NAME'),
-    'environment' => read_env('ENVIRONMENT'),
-    'key' => read_env('ZAP_KEY'),
-    'dev_server' => read_env('DEV_SERVER'),
-    'production_mode' => 'auto',
-    'setup' => true,
+    'env' => env('APP_ENV', 'production'),
+    'key' => env('APP_KEY', ''),
+    'timezone' => env('APP_TIMEZONE', 'Asia/Jakarta'),
     'allowed_roots' => [
-        realpath(BASE_PATH . '/storage'),
-        realpath(BASE_PATH . '/public'),
-        realpath(BASE_PATH . '/CLI'),
-        realpath(BASE_PATH . '/migrations'),
-
+        BASE_PATH . DIRECTORY_SEPARATOR . 'storage',
+        BASE_PATH . DIRECTORY_SEPARATOR . 'public' . DIRECTORY_SEPARATOR . 'media',
     ],
     'downloadable_roots' => [
-        BASE_PATH . '/storage/downloads',
-        BASE_PATH . '/storage/exports',
-        BASE_PATH . '/public/media',
-    ]
+        BASE_PATH . DIRECTORY_SEPARATOR . 'storage',
+    ],
+    'session' => env('SESSION_NAME', 'zap_session'),
+    'setup' => env('APP_SETUP', 'false')
 ];

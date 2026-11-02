@@ -1,4 +1,7 @@
 <?php
+/**
+ * Part of the Zap PHP Framework.
+ */
 
 namespace Zap\CLI\Commands;
 
@@ -15,19 +18,22 @@ class Generator extends Command
     {
         if (empty($args) || in_array('--help', $args) || in_array('-h', $args)) {
             $this->printUsage();
-            return;
+            return empty($args) ? false : null;
         }
 
         if (count($args) > 1) {
             $this->line("Only one option allowed at a time.", 'red');
             $this->printUsage();
-            return;
+            return false;
+        }
+
+        if (!in_array($args[0], ['--key', '-k', '--env', '-e'], true)) {
+            return $this->invalidFlag();
         }
 
         match ($args[0]) {
             '--key', '-k' => $this->generateKey(),
             '--env', '-e' => $this->generateEnvFile(),
-            default       => $this->invalidFlag()
         };
     }
 
@@ -37,7 +43,7 @@ class Generator extends Command
 
         $this->line("✔ Generated Key:", 'green');
         $this->line($key, 'cyan');
-        $this->line("\nCopy this into .env ZAP_KEY", 'blue');
+        $this->line("\nSet APP_KEY={$key} in your project .env file.", 'blue');
     }
 
     protected function generateEnvFile(): void
@@ -88,10 +94,11 @@ class Generator extends Command
         $this->line("✔ .env {$action} successfully", 'green');
     }
 
-    protected function invalidFlag(): void
+    protected function invalidFlag(): bool
     {
         $this->line("Invalid option provided.", 'red');
         $this->printUsage();
+        return false;
     }
 
     protected function printUsage(): void

@@ -1,4 +1,7 @@
 <?php
+/**
+ * Part of the Zap PHP Framework.
+ */
 
 namespace Zap\Core\Utils;
 
@@ -11,13 +14,6 @@ class Security
 
     public function __construct()
     {
-        if (session_status() === PHP_SESSION_NONE && !headers_sent()) {
-            session_start();
-        }
-
-        if (!isset($_SESSION[$this->sessionKey]) || !is_array($_SESSION[$this->sessionKey])) {
-            $_SESSION[$this->sessionKey] = [];
-        }
     }
 
     /**
@@ -113,6 +109,7 @@ class Security
      */
     public function generate_token(int $maxLifetimeSeconds = 3600): string
     {
+        $this->startSession();
         $this->cleanup_expired_tokens($maxLifetimeSeconds);
 
         $token = bin2hex(random_bytes($this->tokenLength));
@@ -126,6 +123,7 @@ class Security
      */
     public function flush_token(): void
     {
+        $this->startSession();
         $_SESSION[$this->sessionKey] = [];
     }
 
@@ -166,6 +164,7 @@ class Security
      */
     private function verify_and_consume(?string $token, bool $flush): bool
     {
+        $this->startSession();
         if (empty($token) || !isset($_SESSION[$this->sessionKey][$token])) {
             return false;
         }
@@ -192,6 +191,22 @@ class Security
             if (($now - $timestamp) > $maxLifetimeSeconds) {
                 unset($_SESSION[$this->sessionKey][$token]);
             }
+        }
+    }
+
+    private function startSession(): void
+    {
+        if (session_status() === PHP_SESSION_NONE) {
+            if (headers_sent($file, $line)) {
+                throw new \RuntimeException("Unable to start session after output at {$file}:{$line}.");
+            }
+            if (!session_start()) {
+                throw new \RuntimeException('Unable to start the PHP session.');
+            }
+        }
+
+        if (!isset($_SESSION[$this->sessionKey]) || !is_array($_SESSION[$this->sessionKey])) {
+            $_SESSION[$this->sessionKey] = [];
         }
     }
 }

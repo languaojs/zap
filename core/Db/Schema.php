@@ -1,4 +1,7 @@
 <?php
+/**
+ * Part of the Zap PHP Framework.
+ */
 
 namespace Zap\Core\Db;
 
@@ -89,6 +92,49 @@ class Schema
         $wrappedTable = $this->wrap($table);
         $this->pdo->exec("DROP TABLE IF EXISTS {$wrappedTable}");
         return true;
+    }
+
+    public function dropAllTables(): bool
+    {
+        if ($this->driver === 'sqlite') {
+            $foreignKeys = (int) $this->pdo->query('PRAGMA foreign_keys')->fetchColumn();
+            $this->pdo->exec('PRAGMA foreign_keys = OFF');
+
+            try {
+                $tables = $this->pdo->query(
+                    "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
+                )->fetchAll(PDO::FETCH_COLUMN);
+
+                foreach ($tables as $table) {
+                    $this->pdo->exec("DROP TABLE IF EXISTS " . $this->wrap($table));
+                }
+            } finally {
+                $this->pdo->exec('PRAGMA foreign_keys = ' . ($foreignKeys ? 'ON' : 'OFF'));
+            }
+
+            return true;
+        }
+
+        if ($this->driver === 'mysql') {
+            $foreignKeys = (int) $this->pdo->query('SELECT @@FOREIGN_KEY_CHECKS')->fetchColumn();
+            $this->pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
+
+            try {
+                $tables = $this->pdo->query(
+                    "SHOW FULL TABLES WHERE Table_type = 'BASE TABLE'"
+                )->fetchAll(PDO::FETCH_COLUMN);
+
+                foreach ($tables as $table) {
+                    $this->pdo->exec("DROP TABLE IF EXISTS " . $this->wrap($table));
+                }
+            } finally {
+                $this->pdo->exec('SET FOREIGN_KEY_CHECKS = ' . $foreignKeys);
+            }
+
+            return true;
+        }
+
+        throw new \RuntimeException("Unsupported database driver for dropping all tables: {$this->driver}");
     }
 
     public function hasTable(string $table): bool

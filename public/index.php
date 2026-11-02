@@ -1,27 +1,30 @@
-<?php 
-
+<?php
 /**
- * /public/index.php
+ * Part of the Zap PHP Framework.
  */
 
-require_once 'constants.php';
-require_once BASE_PATH . '/vendor/autoload.php';
+require_once dirname(__DIR__) . '/bootstrap/boot.php';
 
-use Zap\Core\Routing\RouteFacade;
+use Zap\Core\Container\Container;
+use Zap\Core\Http\ExceptionHandler;
+use Zap\Core\Http\Request;
 use Zap\Core\Utils\SessionManager;
-use Zap\Core\Utils\Container;
 
-$router = require_once BASE_PATH . '/bootstrap/app.php';
-$cachedPath = BASE_PATH . '/storage/cache/routes/routes.cache.php';
+try {
+    $container = new Container();
 
-RouteFacade::setRouter($router);
+    $sessionManager = $container->get(SessionManager::class);
+    $sessionManager->start();
 
-if(!$router->loadCachedRoutes($cachedPath)) {
-    require_once BASE_PATH . '/routes/web.php';
+    $GLOBALS['zap_container'] = $container;
+    $router = require BASE_PATH . '/bootstrap/app.php';
+    $GLOBALS['zap_router'] = $router;
+
+    $request = Request::capture();
+    $response = $router->dispatch($request);
+} catch (Throwable $exception) {
+    $request ??= Request::capture();
+    $response = (new ExceptionHandler())->render($exception, $request);
 }
 
-$session_mgr = Container::getInstance()->make(SessionManager::class);
-$session_mgr->start();
-
-$response = $router->dispatch();
-$response->send();
+$response->send($request->method());

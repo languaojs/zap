@@ -1,95 +1,74 @@
 <?php
+/**
+ * Part of the Zap PHP Framework.
+ */
 
 namespace Zap\Core\Base;
 
+use Zap\Core\Http\Request;
 use Zap\Core\Http\Response;
-use Zap\Core\Utils\Assets;
-use eftec\bladeone\BladeOne;
-use Zap\Core\Utils\ArrayEngine;
-use Zap\Core\Utils\Container;
+use Zap\Core\Utils\AssetsLoader;
 
 abstract class BaseController
 {
-    protected BladeOne $blade;
-    protected Assets $assets;
-
-    protected static array $models = [];
-    protected string $modelNamespace = 'Zap\\App\\Models\\';
-    protected mixed $arrayEngine;
-
-    public function __construct()
-    {
-        
-        $views = [
-            BASE_PATH . '/app/Views',
-        ];
-
-        $environment = config('app.environment');
-
-        $mode = match($environment){
-            'development' => BladeOne::MODE_DEBUG,
-            'production' => config('app.production_mode') === 'fast'
-                ? BladeOne::MODE_FAST
-                : BladeOne::MODE_AUTO,
-            default => BladeOne::MODE_AUTO
-        };
-
-        $cache = BASE_PATH . '/storage/cache/views';
-
-        // $mode = ($_ENV['ENVIRONMENT'] ?? 'development') === 'development'
-        //     ? BladeOne::MODE_DEBUG
-        //     : BladeOne::MODE_FAST;
-
-        $this->blade = new BladeOne($views, $cache, $mode);
-        $this->assets = Container::getInstance()->make(Assets::class);
-        $this->blade->share('assetsSetter', $this->assets);
-        $this->arrayEngine = Container::getInstance()->make(ArrayEngine::class);
+    public function __construct(
+        protected Request $request,
+        protected AssetsLoader $assetLoader
+    ) {
     }
 
-    // ===== Blade Rendering Helper =====
-    public function render(string $view, array $data = []): string
+    protected function view(string $name, array $data = [], array $assets = [], array $partials = []): Response
     {
-        try {
-            $view = str_replace('/', '.', $view);
-            return $this->blade->run($view, $data);
-        } catch (\Throwable $e) {
-            handle_error("Blade Rendering Error: " . $e->getMessage(), 500);
+        if (isset($assets['css'])) {
+            $this->assetLoader->css($assets['css'], $assets['cssSource'] ?? 'auto');
         }
-    }
-
-    // Keep model() and response() methods as they are...
-    protected function model(string $modelName)
-    {
-        $class = $this->modelNamespace . ucfirst($modelName);
-
-        if (!class_exists($class)) {
-            throw new \Exception("Model {$class} not found", 500);
+        if (isset($assets['js'])) {
+            $this->assetLoader->js($assets['js'], $assets['jsSource'] ?? 'auto');
+        }
+        if (!empty($partials)) {
+            $data['partials'] = $partials;
         }
 
-        return self::$models[$modelName] ??= Container::getInstance()->make($class);
-
-        // return self::$models[$modelName] ??= new $class;
+        return BaseView::render($name, $data, $this->assetLoader->all(), $this->assetLoader, $partials);
     }
 
-    // ===== Response helpers =====
-    protected function response(string $content, int $status = 200): Response
+    protected function assets(): AssetsLoader
     {
-        return Response::make($content, $status);
+        return $this->assetLoader;
     }
 
-    protected function json(array $data, int $status = 200): Response
+    protected function model(string $name): mixed
+    {
+        return \model($name);
+    }
+
+    protected function json(mixed $data, int $status = 200): Response
     {
         return Response::json($data, $status);
     }
 
-    protected function xml(array $data, int $status = 200): Response
+    protected function xml(string|\SimpleXMLElement|array $data, int $status = 200, string $root = 'root'): Response
     {
-        return Response::xml($data, $status);
+        return Response::xml($data, $status, [], $root);
     }
 
-    protected function redirect(string $url): Response
+    protected function sitemap(array $urls, int $status = 200): Response
     {
-        return Response::redirect($url);
+        return Response::sitemap($urls, $status);
     }
 
+    protected function html(string $content, int $status = 200): Response
+    {
+        return Response::html($content, $status);
+    }
+
+    protected function text(string $content, int $status = 200): Response
+    {
+        return Response::text($content, $status);
+    }
+
+    protected function redirect(string $url, int $status = 302): Response
+    {
+        return Response::redirect($url, $status);
+    }
 }

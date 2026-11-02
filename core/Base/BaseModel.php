@@ -1,4 +1,7 @@
 <?php
+/**
+ * Part of the Zap PHP Framework.
+ */
 
 namespace Zap\Core\Base;
 
@@ -29,7 +32,7 @@ abstract class BaseModel
     public function countData(string $table, array $where = [], array $options = []): int
     {
         $query = QueryBuilder::select($table, '*', $where, $options);
-        return $this->db()->query($query['sql'], $query['params'])->numRows();
+        return count($this->db()->query($query['sql'], $query['params'])->fetchAll());
     }
 
     public function create(string $table, array $data): bool

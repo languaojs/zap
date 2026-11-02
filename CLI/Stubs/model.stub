@@ -1,13 +1,18 @@
 <?php 
-namespace Zap\App\Models;
+/**
+ * Part of the Zap PHP Framework.
+ */
+
+namespace {{Namespace}};
 
 use Zap\Core\Base\BaseModel;
 
-class {{ClassName}} extends BaseModel {
-
+final class {{ClassName}} extends BaseModel
+{
     protected string $table = '{{table}}';
 
-    //QueryBuilder: use $this->builder
-    //Database: use $db = $this->db() in the method
-    
+    public function all(): array
+    {
+        return $this->db()->select('SELECT * FROM `' . $this->table . '`');
+    }
 }

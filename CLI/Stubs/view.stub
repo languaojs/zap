@@ -1,3 +1,4 @@
+{{-- Part of the Zap PHP Framework. --}}
 @extends{$layout}
 @section('content)
     Content goes here...

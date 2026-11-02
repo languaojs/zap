@@ -1,11 +1,28 @@
-node_modules/
-vendor/
-.env
-storage/cache/views/
-storage/database/
-storage/logs/
-storage/sessions/
-storage/uploads/images
-composer.lock
-package-lock.json
-config/setup.php
+# Environment files
+/.env
+/.env.*
+!.env.example
+
+# Composer / PHP dependencies
+/vendor/
+
+# Framework runtime data
+/storage/cache/
+/storage/logs/
+/storage/tmp/
+/storage/sessions/
+
+# Frontend build output
+/node_modules/
+/public/hot
+/public/build/
+
+# Editor / local tooling
+/.opencode/
+/.idea/
+.DS_Store
+*.log
+
+# Coverage / test artifacts
+/coverage/
+.phpunit.result.cache

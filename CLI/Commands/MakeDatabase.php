@@ -1,4 +1,7 @@
 <?php
+/**
+ * Part of the Zap PHP Framework.
+ */
 
 namespace Zap\CLI\Commands;
 
@@ -17,18 +20,24 @@ class MakeDatabase extends Command
 
     public function execute(array $args = [])
     {
-        if (empty($args) || in_array('--help', $args) || in_array('-h', $args)) {
+        if (in_array('--help', $args) || in_array('-h', $args)) {
             $this->printUsage();
+            return;
         }
 
-        // $config = AppConfig::getDbConfig();
         $config = config('database');
 
-        $dbName = $this->resolveDatabaseName($args[0] ?? null, $config['database'] ?? null);
+        if (($config['driver'] ?? 'mysql') !== 'mysql') {
+            throw new \RuntimeException('make:database is only available for the MySQL driver.');
+        }
+
+        $defaultDbName = config('database.database');
+
+        $dbName = $this->resolveDatabaseName($args[0] ?? null, $defaultDbName ?? null);
 
         if (!$dbName) {
             $this->line("Database name cannot be empty.", 'red');
-            return;
+            return false;
         }
 
         $this->createDatabase($config, $dbName);
@@ -37,7 +46,7 @@ class MakeDatabase extends Command
     protected function resolveDatabaseName(?string $input, ?string $default): ?string
     {
         if ($input) {
-            return $input;
+            return preg_match('/^[A-Za-z0-9_]+$/', $input) === 1 ? $input : null;
         }
 
         if ($default) {
@@ -50,7 +59,8 @@ class MakeDatabase extends Command
             }
         }
 
-        return trim(readline("Enter database name: "));
+        $name = trim(readline("Enter database name: "));
+        return preg_match('/^[A-Za-z0-9_]+$/', $name) === 1 ? $name : null;
     }
 
 
@@ -62,8 +72,8 @@ class MakeDatabase extends Command
 
             $pdo = new PDO(
                 $dsn,
-                $config['user'],
-                $config['password'],
+                $config['username'] ?? $config['user'] ?? '',
+                $config['password'] ?? '',
                 [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]
             );
 
@@ -80,17 +90,14 @@ class MakeDatabase extends Command
                 return;
             }
 
-            $pdo->exec("
-                CREATE DATABASE `{$dbName}`
-                CHARACTER SET utf8mb4
-                COLLATE utf8mb4_unicode_ci
-            ");
+            $pdo->exec("CREATE DATABASE `{$dbName}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
+            $pdo->exec("USE `{$dbName}`");
+            $pdo->exec("SET default_storage_engine = InnoDB;");
 
             $this->line("✔ Database '{$dbName}' created successfully.", 'green');
 
         } catch (PDOException $e) {
-            $this->line("Connection failed:", 'red');
-            $this->line($e->getMessage(), 'red');
+            throw new \RuntimeException('Database creation failed: ' . $e->getMessage(), (int) $e->getCode(), $e);
         }
     }
 

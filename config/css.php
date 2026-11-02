@@ -1,14 +1,29 @@
-<?php 
+<?php
+
+/**
+ * Part of the Zap PHP Framework.
+ */
 
 return [
-    'flasher' => [
-        'local' => 'flasher.css',
-        'cdn' => 'none',
-        'default' => 'header',
+    [
+        'nickname' => 'app',
+        'file' => 'css/app.css',
+        'cdn' => null,
+        'default' => true,
+        'attributes' => [],
     ],
-    'main' => [
-        'local' => 'main.css',
-        'cdn' => 'none',
-        'default' => 'header',
-    ]
+    [
+        'nickname' => 'flasher',
+        'file' => 'css/flasher.css',
+        'cdn' => null,
+        'default' => true,
+        'attributes' => [],
+    ],
+    [
+        'nickname' => 'datagrid',
+        'file' => 'css/datagrid.css',
+        'cdn' => null,
+        'default' => false,
+        'attributes' => [],
+    ],
 ];

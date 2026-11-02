@@ -1,19 +1,18 @@
 <?php
+/**
+ * Part of the Zap PHP Framework.
+ */
 
-namespace Zap\App\Controllers;
+namespace {{Namespace}};
 
 use Zap\Core\Base\BaseController;
 
-class {{ClassName}} extends BaseController {
-
-    public function index() {
-         $data = [
-            'assets' => $this->assets->setAssets(source: 'local', header_css: [], header_js: [], footer_js: []),
+final class {{ClassName}} extends BaseController
+{
+    public function index()
+    {
+        return $this->view('{{ViewDir}}', [
             'title' => '{{ClassName}}',
-            'layout' => 'layouts.BaseLayout'
-            // 'vite' => ['resources/css/app.css', 'resources/js/app.js']
-        ];
-        $html = $this->render('{{ViewDir}}', $data);
-        return $this->response($html);
+        ]);
     }
 }

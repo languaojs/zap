@@ -1,4 +1,7 @@
 <?php
+/**
+ * Part of the Zap PHP Framework.
+ */
 
 namespace Zap\CLI\Commands;
 
@@ -15,15 +18,15 @@ class MakeMigration extends Command
     {
         if (empty($args) || in_array('--help', $args) || in_array('-h', $args)) {
             $this->printUsage();
-            return;
+            return empty($args) ? false : null;
         }
 
         $name = $args[0];
 
-        if (str_starts_with($name, '-')) {
+        if (preg_match('/^[A-Za-z][A-Za-z0-9_]*$/', $name) !== 1) {
             $this->line("Migration name is required.", 'red');
             $this->printUsage();
-            return;
+            return false;
         }
 
         $this->createMigration($name);
@@ -42,7 +45,7 @@ class MakeMigration extends Command
 
         $timestamp = date('Y_m_d_His');
         $fileName  = "{$timestamp}_{$name}.php";
-        $path      = BASE_PATH . "/migrations/{$fileName}";
+        $path      = BASE_PATH . DIRECTORY_SEPARATOR . 'migrations' . DIRECTORY_SEPARATOR . $fileName;
 
         if (file_exists($path)) {
             $this->line("Migration already exists: {$fileName}", 'yellow');
@@ -52,8 +55,6 @@ class MakeMigration extends Command
         $table = $this->extractTableName($name);
 
         $content = $this->buildTemplate($stubData['data'], $table);
-
-        touch($path);
 
         $result = $this->put_content($path, $content);
 

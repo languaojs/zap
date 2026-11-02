@@ -1,4 +1,7 @@
 <?php
+/**
+ * Part of the Zap PHP Framework.
+ */
 
 namespace Zap\Core\Db;
 
@@ -6,6 +9,22 @@ use InvalidArgumentException;
 
 class QueryBuilder
 {
+    protected const ALLOWED_OPERATORS = [
+        '=',
+        '!=',
+        '<>',
+        '<',
+        '<=',
+        '>',
+        '>=',
+        'LIKE',
+        'NOT LIKE',
+        'IN',
+        'NOT IN',
+        'IS NULL',
+        'IS NOT NULL',
+    ];
+
     public static function select(
         string $table,
         string|array $columns = '*',
@@ -147,10 +166,12 @@ class QueryBuilder
             if ($key === '_or') {
                 if (array_is_list($value)) {
                     $orParts = [];
+                    $orIndex = 0;
                     foreach ($value as $group) {
-                        [$orSql, $orParams] = self::buildWhere($group, $prefix . 'or', 'AND');
+                        [$orSql, $orParams] = self::buildWhere($group, $prefix . 'or' . $orIndex, 'AND');
                         $orParts[] = "({$orSql})";
                         $params = array_merge($params, $orParams);
+                        $orIndex++;
                     }
                     $sqlParts[] = '(' . implode(' OR ', $orParts) . ')';
                 } else {
@@ -182,34 +203,48 @@ class QueryBuilder
             }
 
             if (is_array($value)) {
+                if (empty($value)) {
+                    throw new InvalidArgumentException("Operator is required for {$cleanKey}");
+                }
+
                 if (array_is_list($value)) {
-                    $op  = strtoupper($value[0]);
+                    $op  = self::normalizeOperator((string) $value[0]);
                     $val = $value[1] ?? null;
                 } else {
-                    $op  = strtoupper(key($value));
+                    $op  = self::normalizeOperator((string) key($value));
                     $val = current($value);
                 }
 
-                if ($op === 'IN') {
+                if ($op === 'IS NULL' || $op === 'IS NOT NULL') {
+                    $sqlParts[] = "{$cleanKey} {$op}";
+                    continue;
+                }
+
+                if ($op === 'IN' || $op === 'NOT IN') {
+                    if (!is_array($val)) {
+                        throw new InvalidArgumentException("{$op} requires an array value for {$cleanKey}");
+                    }
+
                     if (empty($val)) {
-                        $sqlParts[] = '0=1';
+                        $sqlParts[] = $op === 'IN' ? '0=1' : '1=1';
                         continue;
                     }
 
                     $in = [];
-                    foreach ($val as $k => $v) {
-                        $p = "{$param}_{$k}";
+                    $index = 0;
+                    foreach ($val as $item) {
+                        $p = "{$param}_{$index}";
                         $in[] = ":{$p}";
-                        $params[$p] = $v;
+                        $params[$p] = $item;
+                        $index++;
                     }
 
-                    $sqlParts[] = "{$cleanKey} IN (" . implode(',', $in) . ")";
-                } elseif ($op === 'NOT NULL') {
-                    $sqlParts[] = "{$cleanKey} IS NOT NULL";
-                } else {
-                    $sqlParts[] = "{$cleanKey} {$op} :{$param}";
-                    $params[$param] = $val;
+                    $sqlParts[] = "{$cleanKey} {$op} (" . implode(',', $in) . ")";
+                    continue;
                 }
+
+                $sqlParts[] = "{$cleanKey} {$op} :{$param}";
+                $params[$param] = $val;
 
                 continue;
             }
@@ -223,6 +258,21 @@ class QueryBuilder
         }
 
         return [implode(" {$join} ", $sqlParts), $params];
+    }
+
+    protected static function normalizeOperator(string $operator): string
+    {
+        $operator = strtoupper(trim($operator));
+
+        if ($operator === 'NOT NULL') {
+            $operator = 'IS NOT NULL';
+        }
+
+        if (!in_array($operator, self::ALLOWED_OPERATORS, true)) {
+            throw new InvalidArgumentException("Invalid comparison operator: {$operator}");
+        }
+
+        return $operator;
     }
 
     protected static function validateName(string $name): string

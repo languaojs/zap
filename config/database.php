@@ -1,11 +1,15 @@
 <?php
+/**
+ * Part of the Zap PHP Framework.
+ */
 
 return [
-    'host' => read_env('DB_HOST'),
-    'database' => read_env('DB_NAME'),
-    'user' => read_env('DB_USER'),
-    'password' => read_env('DB_PASS'),
-    'driver' => read_env('DB_DRIVER'),
-    'port' => read_env('DB_PORT'),
-    'sqlite_path' => read_env('SQLITE_PATH')
+    'driver' => env('DB_CONNECTION', 'mysql'),
+    'host' => env('DB_HOST', '127.0.0.1'),
+    'port' => env('DB_PORT', '3306'),
+    'database' => env('DB_DATABASE', ''),
+    'username' => env('DB_USERNAME', ''),
+    'password' => env('DB_PASSWORD', ''),
+    'charset' => env('DB_CHARSET', 'utf8mb4'),
+    'sqlite_path' => env('DB_SQLITE_PATH', ''),
 ];

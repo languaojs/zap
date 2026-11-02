@@ -1,9 +1,11 @@
 #!/usr/bin/env php
 
 <?php
+/**
+ * Part of the Zap PHP Framework.
+ */
 
-require 'public/constants.php';
-require BASE_PATH.'/vendor/autoload.php';
+require __DIR__ . '/bootstrap/boot.php';
 
 use Zap\CLI\Kernel;
 use Zap\CLI\Commands\MakeController;
@@ -17,6 +19,8 @@ use Zap\CLI\Commands\Generator;
 use Zap\CLI\Commands\MakeDatabase;
 use Zap\CLI\Commands\Clear;
 use Zap\CLI\Commands\CacheRoutes;
+use Zap\CLI\Commands\CacheControllers;
+use Zap\CLI\Commands\RouteList;
 
 $kernel = new Kernel();
 $kernel->register_command(new MakeDatabase());
@@ -29,5 +33,7 @@ $kernel->register_command(new MigrationStatus());
 $kernel->register_command(new MigrationFresh());
 $kernel->register_command(new Generator());
 $kernel->register_command(new Clear());
-$kernel->register_command(new CacheRoutes);
-$kernel->handle($argv);
+$kernel->register_command(new CacheControllers());
+$kernel->register_command(new CacheRoutes());
+$kernel->register_command(new RouteList());
+exit($kernel->handle($argv));

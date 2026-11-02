@@ -1,4 +1,7 @@
 <?php
+/**
+ * Part of the Zap PHP Framework.
+ */
 
 namespace Zap\Core\Utils;
 
@@ -11,8 +14,7 @@ class SessionManager
 
     public function __construct()
     {
-        // Require 32-byte key for AES-256
-        $this->key = config('app.key');
+        $this->key = (string) config('app.key', '');
         $protocol = get_protocol();
         $this->secure = ($protocol === 'https');
     }
@@ -31,10 +33,13 @@ class SessionManager
                 'samesite' => 'Lax'
             ]);
 
-            if (!self::$sessionStarted) {
-                session_start();
-                self::$sessionStarted = true;
+            if (headers_sent($file, $line)) {
+                throw new \RuntimeException("Unable to start session after output at {$file}:{$line}.");
             }
+            if (!session_start()) {
+                throw new \RuntimeException('Unable to start the PHP session.');
+            }
+            self::$sessionStarted = true;
         }
     }
 
@@ -43,6 +48,10 @@ class SessionManager
      */
     private function getKeys(): array
     {
+        if (strlen($this->key) < 32) {
+            throw new \RuntimeException('APP_KEY must contain at least 32 characters to use encrypted sessions and cookies.');
+        }
+
         $encKey  = hash_hkdf('sha256', $this->key, 32, 'encryption-key');
         $hmacKey = hash_hkdf('sha256', $this->key, 32, 'authentication-key');
         return [$encKey, $hmacKey];
@@ -61,7 +70,7 @@ class SessionManager
         $ivLength = openssl_cipher_iv_length($this->cipherType);
         $iv = random_bytes($ivLength);
 
-        $jsonData = json_encode($data);
+        $jsonData = json_encode($data, JSON_THROW_ON_ERROR);
         $encrypted = openssl_encrypt($jsonData, $this->cipherType, $encKey, OPENSSL_RAW_DATA, $iv);
 
         // Authenticate with derived HMAC key
@@ -95,7 +104,15 @@ class SessionManager
         }
 
         $decrypted = openssl_decrypt($encrypted, $this->cipherType, $encKey, OPENSSL_RAW_DATA, $iv);
-        return json_decode($decrypted, true);
+        if ($decrypted === false) {
+            return false;
+        }
+
+        try {
+            return json_decode($decrypted, true, 512, JSON_THROW_ON_ERROR);
+        } catch (\JsonException) {
+            return false;
+        }
     }
 
     /**

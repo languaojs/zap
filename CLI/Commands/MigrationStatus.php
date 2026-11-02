@@ -1,4 +1,7 @@
 <?php
+/**
+ * Part of the Zap PHP Framework.
+ */
 
 namespace Zap\CLI\Commands;
 
@@ -26,12 +29,14 @@ class MigrationStatus extends Command
 
         $db = Database::instance($db_config);
 
-        $ran = array_column(
-            $db->select("SELECT migration FROM {$this->table}"),
-            'migration'
-        );
+        $ran = $db->schema()->hasTable($this->table)
+            ? array_column($db->select("SELECT migration FROM {$this->table}"), 'migration')
+            : [];
 
-        $files = glob(BASE_PATH . '/migrations/*.php') ?: [];
+        $migrationDirectory = BASE_PATH . DIRECTORY_SEPARATOR . 'migrations';
+        $files = is_dir($migrationDirectory)
+            ? (glob($migrationDirectory . DIRECTORY_SEPARATOR . '*.php') ?: [])
+            : [];
         sort($files);
 
         echo "Status | Migration\n";

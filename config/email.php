@@ -1,9 +1,12 @@
 <?php
+/**
+ * Part of the Zap PHP Framework.
+ */
 
 return [
-    'host' => read_env('EMAIL_HOST'),
-    'user' => read_env('EMAIL_USER'),
-    'password' => read_env('EMAIL_PASS'),
-    'port' => read_env('EMAIL_PORT'),
-    'secure' => read_env('EMAIL_SECURE')
+    'user' => env('MAIL_USERNAME', ''),
+    'password' => env('MAIL_PASSWORD', ''),
+    'host' => env('MAIL_HOST', ''),
+    'secure' => env('MAIL_ENCRYPTION', 'tls'),
+    'port' => (int) env('MAIL_PORT', 587),
 ];

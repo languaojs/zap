@@ -1,4 +1,7 @@
 <?php
+/**
+ * Part of the Zap PHP Framework.
+ */
 
 namespace Zap\CLI\Commands;
 
@@ -33,14 +36,15 @@ class MigrationFresh extends Command
 
     protected function fresh(): void
     {
-        // $config = AppConfig::getDbConfig();
         $config = config('database');
 
         $db = Database::instance($config);
 
         $this->line("Dropping all tables...", 'blue');
 
-        $rows = $db->select("SELECT migration FROM {$this->table}");
+        $rows = $db->schema()->hasTable($this->table)
+            ? $db->select("SELECT migration FROM {$this->table} ORDER BY id DESC")
+            : [];
 
         if (empty($rows)) {
             $this->line("No migrations found. Nothing to rollback.", 'yellow');
@@ -48,20 +52,27 @@ class MigrationFresh extends Command
             $bar = new ProgressBar(count($rows));
 
             foreach ($rows as $row) {
-                $file = BASE_PATH . '/database/migrations/' . $row['migration'];
+                $name = $row['migration'];
+                if (basename($name) !== $name || preg_match('/^[A-Za-z0-9_.-]+\.php$/', $name) !== 1) {
+                    throw new \RuntimeException("Invalid migration name stored in database: {$name}");
+                }
+                $file = BASE_PATH . DIRECTORY_SEPARATOR . 'migrations' . DIRECTORY_SEPARATOR . $name;
 
                 if (!file_exists($file)) {
-                    $this->line("Missing file: {$row['migration']}", 'red');
-                    continue;
+                    throw new \RuntimeException("Migration file not found: {$name}");
                 }
 
-                (require $file)->down($db);
+                $migration = require $file;
+                if (!is_object($migration) || !method_exists($migration, 'down')) {
+                    throw new \RuntimeException("Migration {$name} must return an object with a down() method.");
+                }
+                $migration->down($db);
 
-                $bar->advance($row['migration']);
+                $bar->advance($name);
             }
         }
 
-        $db->schema()->drop($this->table);
+        $db->schema()->dropAllTables();
 
         $this->line("\nRe-running migrations...\n", 'blue');
 

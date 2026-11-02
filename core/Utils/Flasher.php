@@ -1,4 +1,7 @@
 <?php
+/**
+ * Part of the Zap PHP Framework.
+ */
 
 namespace Zap\Core\Utils;
 
@@ -9,6 +12,7 @@ class Flasher
      */
     public function set(string $type, string $title, string $message): void 
     {
+        $this->startSession();
         $_SESSION['flash'][] = [
             'type'    => $type,
             'title'   => $title,
@@ -21,6 +25,7 @@ class Flasher
      */
     public function flash(): void 
     {
+        $this->startSession();
         if (empty($_SESSION['flash'])) {
             return;
         }
@@ -37,9 +42,10 @@ class Flasher
         foreach ($_SESSION['flash'] as $flash) {
             $type = $flash['type'];
             $icon = $icons[$type] ?? $icons['info'];
+            $classType = htmlspecialchars((string) $type, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 
             echo "
-            <div class='flash-message flash-{$type}'>
+            <div class='flash-message flash-{$classType}'>
                 <div class='flash-icon'>{$icon}</div>
                 <div class='flash-body'>
                     <div class='flash-title'>" . htmlspecialchars($flash['title'], ENT_QUOTES, 'UTF-8') . "</div>
@@ -53,5 +59,17 @@ class Flasher
         echo "</div>";
 
         unset($_SESSION['flash']);
+    }
+
+    private function startSession(): void
+    {
+        if (session_status() === PHP_SESSION_NONE) {
+            if (headers_sent($file, $line)) {
+                throw new \RuntimeException("Unable to start session after output at {$file}:{$line}.");
+            }
+            if (!session_start()) {
+                throw new \RuntimeException('Unable to start the PHP session.');
+            }
+        }
     }
 }

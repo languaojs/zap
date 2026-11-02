@@ -1,4 +1,7 @@
 <?php
+/**
+ * Part of the Zap PHP Framework.
+ */
 
 namespace Zap\CLI\Commands;
 
@@ -15,15 +18,15 @@ class MakeModel extends Command
     {
         if (empty($args) || in_array('--help', $args) || in_array('-h', $args)) {
             $this->printUsage();
-            return;
+            return empty($args) ? false : null;
         }
 
         $name = $args[0];
 
-        if (str_starts_with($name, '-')) {
+        if (!$this->validClassPath($name)) {
             $this->line("Model name is required.", 'red');
             $this->printUsage();
-            return;
+            return false;
         }
 
         $this->createModel($name);
@@ -31,7 +34,11 @@ class MakeModel extends Command
 
     protected function createModel(string $name): void
     {
-        $path = BASE_PATH . "/app/Models/{$name}.php";
+        $parts = explode('/', str_replace('\\', '/', $name));
+        $className = array_pop($parts);
+        $namespace = 'Zap\\App\\Models' . ($parts === [] ? '' : '\\' . implode('\\', $parts));
+        $path = BASE_PATH . DIRECTORY_SEPARATOR . 'app' . DIRECTORY_SEPARATOR . 'Models'
+            . DIRECTORY_SEPARATOR . implode(DIRECTORY_SEPARATOR, [...$parts, $className]) . '.php';
 
         if (file_exists($path)) {
             $this->line("Model already exists: {$path}", 'yellow');
@@ -45,9 +52,8 @@ class MakeModel extends Command
             return;
         }
 
-        $content = $this->buildTemplate($stub['data'], $name);
-
-        touch($path);
+        $content = $this->buildTemplate($stub['data'], $className);
+        $content = str_replace('{{Namespace}}', $namespace, $content);
 
         $result = $this->put_content($path, $content);
 
@@ -56,7 +62,7 @@ class MakeModel extends Command
             return;
         }
 
-        $this->line("✔ Model created: {$path}", 'green');
+        $this->line("Model created: {$path}", 'green');
     }
 
 
@@ -69,6 +75,20 @@ class MakeModel extends Command
             [$name, $table],
             $stub
         );
+    }
+
+    private function validClassPath(string $name): bool
+    {
+        $name = str_replace('\\', '/', $name);
+        if (str_starts_with($name, '/') || str_contains($name, '..')) {
+            return false;
+        }
+        foreach (explode('/', $name) as $part) {
+            if (preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/', $part) !== 1) {
+                return false;
+            }
+        }
+        return true;
     }
 
     protected function printUsage(): void

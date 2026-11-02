@@ -1,4 +1,7 @@
 <?php
+/**
+ * Part of the Zap PHP Framework.
+ */
 
 namespace Zap\Core\Utils;
 
@@ -17,7 +20,7 @@ class Email
     protected array $sender = [];
 
     /** @var string Sender email password */
-    protected string $password;
+    protected string $password = '';
 
     /** @var array Recipient email address and name */
     protected array $addresse = [];
@@ -26,19 +29,19 @@ class Email
     protected array $bccs = [];
 
     /** @var string Email subject line */
-    protected string $subject;
+    protected string $subject = '';
 
     /** @var string Email body content */
-    protected string $body;
+    protected string $body = '';
 
     /** @var int SMTP port */
-    protected int $port;
+    protected int $port = 587;
 
     /** @var string SMTP encryption method */
-    protected string $secure;
+    protected string $secure = 'tls';
 
     /** @var string SMTP host server */
-    protected string $host;
+    protected string $host = '';
 
     /** @var array List of processed file attachments */
     protected array $attachments = [];
@@ -48,23 +51,20 @@ class Email
 
     /**
      * Email constructor.
-     * Initializes configuration values and triggers garbage collection of orphaned temp files.
+     * Initializes SMTP configuration for this application.
      */
     public function __construct()
     {
-        $this->sender['email'] = config('email.user');
+        $this->sender['email'] = (string) config('email.user', '');
         $this->email_data['sender'] = $this->sender;
-        $this->password = config('email.password');
-        $this->email_data['password'] = $this->password;
-        $this->host = config('email.host');
+        $this->password = (string) config('email.password', '');
+        $this->host = (string) config('email.host', '');
         $this->email_data['host'] = $this->host;
-        $this->secure = config('email.secure');
+        $this->secure = (string) config('email.secure', 'tls');
         $this->email_data['secure'] = $this->secure;
-        $this->port = config('email.port');
+        $this->port = (int) config('email.port', 587);
         $this->email_data['port'] = $this->port;
 
-        // Automatically clean up any orphaned temp files left behind from previous aborted requests
-        $this->cleanup_orphaned_temp_files();
     }
 
     /**
@@ -220,9 +220,12 @@ class Email
         $extension = pathinfo($name, PATHINFO_EXTENSION);
 
         // Use a custom prefix 'zap_email_' so we can easily track and clean them up on Windows/Linux
-        $safe_path = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'zap_email_' . uniqid('', true) . '.' . $extension;
+        $safe_path = sys_get_temp_dir() . DIRECTORY_SEPARATOR . $this->tempPrefix()
+            . bin2hex(random_bytes(12)) . '.' . $extension;
 
-        move_uploaded_file($tmp_name, $safe_path);
+        if (!move_uploaded_file($tmp_name, $safe_path)) {
+            throw new \RuntimeException('Unable to move uploaded email attachment to temporary storage.');
+        }
 
         return [
             'path' => $safe_path,
@@ -248,6 +251,11 @@ class Email
      */
     public function execute(): array
     {
+        if (!class_exists(PHPMailer::class)) {
+            throw new \RuntimeException('Email sending requires phpmailer/phpmailer. Install it with Composer.');
+        }
+
+        $this->cleanup_orphaned_temp_files();
         $mailer = new PHPMailer(true);
         try {
             $mailer->isSMTP();
@@ -258,7 +266,7 @@ class Email
             $mailer->SMTPSecure = $this->secure;
             $mailer->Port = $this->port;
 
-            if (config('app.environment') === 'development') {
+            if (config('app.env', 'production') === 'development') {
                 $mailer->SMTPDebug = 2;
                 $mailer->Debugoutput = 'error_log';
             } else {
@@ -332,11 +340,11 @@ class Email
     protected function cleanup_orphaned_temp_files(): void
     {
         $tempDir = sys_get_temp_dir();
-        $pattern = $tempDir . DIRECTORY_SEPARATOR . 'zap_email_*';
+        $pattern = $tempDir . DIRECTORY_SEPARATOR . $this->tempPrefix() . '*';
         $files = glob($pattern);
 
         if ($files) {
-            $threshold = time() - 300;
+            $threshold = time() - 3600;
 
             foreach ($files as $file) {
                 // Only delete files older than 1 hour to prevent conflicts with active requests
@@ -345,5 +353,10 @@ class Email
                 }
             }
         }
+    }
+
+    private function tempPrefix(): string
+    {
+        return 'zap_email_' . substr(hash('sha256', BASE_PATH), 0, 12) . '_';
     }
 }

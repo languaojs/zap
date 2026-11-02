@@ -1,4 +1,7 @@
 <?php
+/**
+ * Part of the Zap PHP Framework.
+ */
 
 namespace Zap\CLI\Commands;
 
@@ -23,9 +26,6 @@ class MigrationStart extends Command
         }
 
         echo $this->text("Running migrations...\n", 'blue');
-
-
-        // $db_config = AppConfig::getDbConfig();
         $db_config = config('database');
 
         $db = Database::instance($db_config);
@@ -55,6 +55,9 @@ class MigrationStart extends Command
             }
 
             $migration = require $file;
+            if (!is_object($migration) || !method_exists($migration, 'up')) {
+                throw new \RuntimeException("Migration {$name} must return an object with an up() method.");
+            }
 
             $migration->up($db);
 
@@ -90,7 +93,12 @@ class MigrationStart extends Command
 
     protected function getMigrationFiles(): array
     {
-        $files = glob(BASE_PATH . '/migrations/*.php') ?: [];
+        $directory = BASE_PATH . DIRECTORY_SEPARATOR . 'migrations';
+        if (!is_dir($directory)) {
+            return [];
+        }
+
+        $files = glob($directory . DIRECTORY_SEPARATOR . '*.php') ?: [];
 
         sort($files);
 

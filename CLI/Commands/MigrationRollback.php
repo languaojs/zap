@@ -1,4 +1,7 @@
 <?php
+/**
+ * Part of the Zap PHP Framework.
+ */
 
 namespace Zap\CLI\Commands;
 
@@ -16,20 +19,17 @@ class MigrationRollback extends Command
 
     public function execute(array $args = [])
     {
+        if (in_array('--help', $args, true) || in_array('-h', $args, true)) {
+            $this->printUsage();
+            return;
+        }
         $flag = $args[0] ?? null;
-
-        if (!$flag || !in_array($flag, ['--last', '--all'])) {
-            echo $this->text("Please provide --last or --all\n", 'yellow');
+        if (!in_array($flag, ['--last', '--all'], true)) {
+            $this->line('Please provide --last or --all.', 'yellow');
             $this->printUsage();
-            return;
+            return false;
         }
 
-        if (empty($args) || in_array('--help', $args) || in_array('-h', $args)) {
-            $this->printUsage();
-            return;
-        }
-
-        // $db_config = AppConfig::getDbConfig();
         $db_config = config('database');
     
         $db = Database::instance($db_config);
@@ -41,13 +41,12 @@ class MigrationRollback extends Command
         }
 
         if ($flag === '--last') {
-
-            $rows = $db->select(
-                "SELECT migration FROM {$this->table} ORDER BY id DESC LIMIT 1"
-            );
-
+            $batchRows = $db->select("SELECT MAX(batch) AS batch FROM {$this->table}");
+            $lastBatch = (int) ($batchRows[0]['batch'] ?? 0);
+            $rows = $lastBatch > 0
+                ? $db->select("SELECT migration FROM {$this->table} WHERE batch = :batch ORDER BY id DESC", ['batch' => $lastBatch])
+                : [];
         } else {
-
             $rows = $db->select(
                 "SELECT migration FROM {$this->table} ORDER BY id DESC"
             );
@@ -64,18 +63,21 @@ class MigrationRollback extends Command
         foreach ($rows as $row) {
 
             $name = $row['migration'];
-            $file = BASE_PATH . "/migrations/{$name}";
+            if (basename($name) !== $name || preg_match('/^[A-Za-z0-9_.-]+\.php$/', $name) !== 1) {
+                throw new \RuntimeException("Invalid migration name stored in database: {$name}");
+            }
+            $file = BASE_PATH . DIRECTORY_SEPARATOR . 'migrations' . DIRECTORY_SEPARATOR . $name;
 
             if (!file_exists($file)) {
-                echo $this->text("\nfile missing (skipped)\n", 'red');
-                continue;
+                throw new \RuntimeException("Migration file not found: {$name}");
             }
 
             $migration = require $file;
-
-            if (method_exists($migration, 'down')) {
-                $migration->down($db);
+            if (!is_object($migration) || !method_exists($migration, 'down')) {
+                throw new \RuntimeException("Migration {$name} must return an object with a down() method.");
             }
+
+            $migration->down($db);
 
             $db->delete($this->table, [
                 'migration' => $name

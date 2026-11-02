@@ -1,4 +1,7 @@
 <?php
+/**
+ * Part of the Zap PHP Framework.
+ */
 
 namespace Zap\Core\Db;
 
@@ -17,7 +20,9 @@ class Database
     public function __construct(array $config)
     {
         $this->driver = strtolower($config['driver'] ?? 'mysql');
-        $this->sqlitepath = $config['sqlite_path'] ?? '';
+        $this->sqlitepath = (string) (($config['sqlite_path'] ?? '') !== ''
+            ? $config['sqlite_path']
+            : ($config['database'] ?? ''));
         $this->pdo = $this->connect($config);
     }
 
@@ -57,7 +62,7 @@ class Database
             case 'mysql':
             default:
                 $dsn = "mysql:host={$c['host']};dbname={$c['database']};charset=utf8mb4";
-                $user = $c['user'] ?? null;
+                $user = $c['username'] ?? null;
                 $pass = $c['password'] ?? null;
                 break;
         }

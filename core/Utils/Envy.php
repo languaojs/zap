@@ -1,272 +1,227 @@
 <?php
+/**
+ * Part of the Zap PHP Framework.
+ */
 
 namespace Zap\Core\Utils;
 
-class Envy
+final class Envy
 {
-    protected string $filePath;
-    protected array $variables = [];
+    private array $values = [];
 
-    public function __construct(?string $pathOrDirectory = null)
+    public static function load(string $location, bool $override = false): self
     {
-        $pathOrDirectory ??= defined('BASE_PATH') ? BASE_PATH : getcwd();
-
-        if (is_dir($pathOrDirectory)) {
-            $pathOrDirectory = rtrim($pathOrDirectory, '/\\') . DIRECTORY_SEPARATOR . '.env';
-        }
-
-        $this->filePath = $pathOrDirectory;
-
-        if (file_exists($this->filePath)) {
-            $this->load_env($this->filePath);
-        }
+        $instance = new self();
+        $instance->loadFile($location, $override);
+        return $instance;
     }
 
-    /**
-     * Load and parse a .env file into environment variables.
-     */
-    public function load_env(?string $path = null): bool
+    public static function get(string $key, mixed $default = null): mixed
     {
-        $targetFile = $path ?? $this->filePath;
-
-        if (!file_exists($targetFile) || !is_readable($targetFile)) {
-            return false;
-        }
-
-        $content = file_get_contents($targetFile);
-        $this->variables = $this->parseEnvContent($content);
-
-        // Populate global PHP environment superglobals
-        foreach ($this->variables as $key => $value) {
-            $_ENV[$key] = $value;
-            $_SERVER[$key] = $value;
-            putenv("{$key}=" . (is_bool($value) ? ($value ? 'true' : 'false') : (string) $value));
-        }
-
-        return true;
-    }
-
-    /**
-     * Get an environment variable value.
-     */
-    public function read_env(string $key, mixed $default = null): mixed
-    {
-        if (array_key_exists($key, $this->variables)) {
-            return $this->variables[$key];
-        }
-
         if (array_key_exists($key, $_ENV)) {
             return $_ENV[$key];
         }
-
         if (array_key_exists($key, $_SERVER)) {
             return $_SERVER[$key];
         }
-
-        $envValue = getenv($key);
-        if ($envValue !== false) {
-            return $this->castValue($envValue);
-        }
-
-        return $default;
+        $value = getenv($key);
+        return $value === false ? $default : $value;
     }
 
-    /**
-     * Set/update an environment variable in memory and optionally persist to file.
-     */
-    public function set_env(string $key, mixed $value, bool $persistToFile = true): bool
+    public static function set(string $key, mixed $value): void
     {
-        $this->variables[$key] = $value;
+        self::validateKey($key);
+        $stringValue = self::stringify($value);
         $_ENV[$key] = $value;
         $_SERVER[$key] = $value;
-
-        $envStringVal = is_bool($value) ? ($value ? 'true' : 'false') : (string) $value;
-        putenv("{$key}={$envStringVal}");
-
-        if ($persistToFile && file_exists($this->filePath)) {
-            return $this->persistValueToFile($key, $value);
-        }
-
-        return true;
-    }
-
-    public function get(string $key, mixed $default = null): mixed
-    {
-        return $this->read_env($key, $default);
-    }
-
-    public function set(string $key, mixed $value, bool $persistToFile = true): bool
-    {
-        return $this->set_env($key, $value, $persistToFile);
-    }
-
-    public function has(string $key): bool
-    {
-        return $this->read_env($key) !== null;
+        putenv($key . '=' . $stringValue);
     }
 
     public function all(): array
     {
-        return $this->variables;
+        return $this->values;
     }
 
-    /**
-     * Parses .env content into an associative array with variable resolution.
-     */
-    protected function parseEnvContent(string $content): array
+    private function loadFile(string $location, bool $override): void
     {
-        $lines = explode("\n", str_replace(["\r\n", "\r"], "\n", $content));
-        $rawVars = [];
-        $isQuotedMap = [];
-        
-        $inMultiline = false;
-        $multilineKey = '';
-        $multilineValue = '';
-        $quoteChar = '';
+        $path = is_dir($location) ? rtrim($location, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . '.env' : $location;
+        if (!is_file($path) || !is_readable($path)) {
+            throw new \RuntimeException("Environment file does not exist or cannot be read: {$path}");
+        }
 
-        foreach ($lines as $line) {
-            if (!$inMultiline) {
-                $trimmed = trim($line);
+        $contents = file_get_contents($path);
+        if ($contents === false) {
+            throw new \RuntimeException("Unable to read environment file: {$path}");
+        }
 
-                if ($trimmed === '' || str_starts_with($trimmed, '#') || !str_contains($line, '=')) {
-                    continue;
-                }
+        if (str_starts_with($contents, "\xEF\xBB\xBF")) {
+            $contents = substr($contents, 3);
+        }
+        $lines = preg_split('/\r\n|\n|\r/', $contents);
+        if ($lines === false) {
+            throw new \RuntimeException("Unable to parse environment file: {$path}");
+        }
 
-                [$key, $val] = explode('=', $line, 2);
-                $key = trim($key);
-                $val = trim($val);
+        $raw = [];
+        $count = count($lines);
+        for ($index = 0; $index < $count; $index++) {
+            $lineNumber = $index + 1;
+            $line = trim($lines[$index]);
+            if ($line === '' || str_starts_with($line, '#')) {
+                continue;
+            }
 
-                if ($val !== '' && ($val[0] === '"' || $val[0] === "'")) {
-                    $quoteChar = $val[0];
-                    $len = strlen($val);
-                    $isClosedOnSameLine = ($len > 1 && $val[$len - 1] === $quoteChar && $val[$len - 2] !== '\\');
+            if (str_starts_with($line, 'export ')) {
+                $line = ltrim(substr($line, 7));
+            }
+            if (preg_match('/^([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/s', $line, $matches) !== 1) {
+                throw new \RuntimeException("Invalid environment assignment on line {$lineNumber} of {$path}.");
+            }
 
-                    if ($isClosedOnSameLine) {
-                        $rawVars[$key] = $this->stripQuotes(substr($val, 1, -1), $quoteChar);
-                        $isQuotedMap[$key] = true;
-                    } else {
-                        $inMultiline = true;
-                        $multilineKey = $key;
-                        $multilineValue = substr($val, 1);
-                    }
-                } else {
-                    if (str_contains($val, ' #')) {
-                        $val = explode(' #', $val, 2)[0];
-                        $val = trim($val);
-                    }
-                    $rawVars[$key] = $val;
-                    $isQuotedMap[$key] = false;
-                }
+            $key = $matches[1];
+            $source = $matches[2];
+            if ($source !== '' && ($source[0] === '"' || $source[0] === "'")) {
+                [$value, $index] = $this->readQuotedValue($source, $lines, $index, $lineNumber, $path);
+                $raw[$key] = ['value' => $value, 'quoted' => $source[0]];
             } else {
-                $trimmedRight = rtrim($line);
-                $len = strlen($trimmedRight);
-                $isEndQuote = ($len > 0 && $trimmedRight[$len - 1] === $quoteChar && ($len === 1 || $trimmedRight[$len - 2] !== '\\'));
-
-                if ($isEndQuote) {
-                    $multilineValue .= "\n" . substr($trimmedRight, 0, -1);
-                    $rawVars[$multilineKey] = $this->stripQuotes($multilineValue, $quoteChar);
-                    $isQuotedMap[$multilineKey] = true;
-
-                    $inMultiline = false;
-                    $multilineKey = '';
-                    $multilineValue = '';
-                    $quoteChar = '';
-                } else {
-                    $multilineValue .= "\n" . $line;
-                }
+                $value = preg_replace('/\s+#.*$/', '', $source);
+                $raw[$key] = ['value' => trim((string) $value), 'quoted' => null];
             }
         }
 
-        // Pass 1: Resolve nested variables (${VAR} / $VAR)
         $resolved = [];
-        foreach ($rawVars as $key => $value) {
-            $value = $this->resolveVariables((string) $value, $rawVars);
-
-            // Pass 2: Cast unquoted values to native types (bool, null, ints/floats)
-            if (!($isQuotedMap[$key] ?? false)) {
-                $resolved[$key] = $this->castValue($value);
-            } else {
-                $resolved[$key] = $value;
-            }
+        foreach ($raw as $key => $entry) {
+            $resolved[$key] = $this->resolve($key, $raw, $resolved, [], $override);
         }
 
-        return $resolved;
+        foreach ($resolved as $key => $value) {
+            if (!$override && self::get($key, null) !== null) {
+                continue;
+            }
+            self::set($key, $value);
+            $this->values[$key] = $value;
+        }
     }
 
-    /**
-     * Replaces ${VAR} or $VAR placeholders with values from memory or superglobals.
-     */
-    protected function resolveVariables(string $value, array $context): string
-    {
-        return preg_replace_callback('/\${([A-Za-z0-9_]+)}|\$([A-Za-z0-9_]+)/', function ($matches) use ($context) {
-            $varName = !empty($matches[1]) ? $matches[1] : $matches[2];
+    private function readQuotedValue(
+        string $source,
+        array $lines,
+        int $lineIndex,
+        int $lineNumber,
+        string $path
+    ): array {
+        $quote = $source[0];
+        $buffer = substr($source, 1);
 
-            if (array_key_exists($varName, $context)) {
-                return (string) $context[$varName];
+        while (true) {
+            $closing = $this->findClosingQuote($buffer, $quote);
+            if ($closing !== null) {
+                $tail = trim(substr($buffer, $closing + 1));
+                if ($tail !== '' && !str_starts_with($tail, '#')) {
+                    throw new \RuntimeException("Unexpected text after quoted environment value on line {$lineNumber} of {$path}.");
+                }
+
+                $value = substr($buffer, 0, $closing);
+                if ($quote === '"') {
+                    $value = stripcslashes($value);
+                } else {
+                    $value = str_replace(["\\\\", "\\'"], ["\\", "'"], $value);
+                }
+                return [$value, $lineIndex];
             }
 
-            if (array_key_exists($varName, $this->variables)) {
-                return (string) $this->variables[$varName];
+            $lineIndex++;
+            if (!array_key_exists($lineIndex, $lines)) {
+                throw new \RuntimeException("Unterminated quoted environment value starting on line {$lineNumber} of {$path}.");
+            }
+            $buffer .= "\n" . $lines[$lineIndex];
+        }
+    }
+
+    private function findClosingQuote(string $value, string $quote): ?int
+    {
+        $length = strlen($value);
+        for ($index = 0; $index < $length; $index++) {
+            if ($value[$index] !== $quote) {
+                continue;
             }
 
-            return $_ENV[$varName] ?? $_SERVER[$varName] ?? getenv($varName) ?: '';
-        }, $value);
+            $slashes = 0;
+            for ($back = $index - 1; $back >= 0 && $value[$back] === '\\'; $back--) {
+                $slashes++;
+            }
+            if ($slashes % 2 === 0) {
+                return $index;
+            }
+        }
+        return null;
     }
 
-    /**
-     * Safely updates or appends a key-value pair in the physical .env file.
-     */
-    protected function persistValueToFile(string $key, mixed $value): bool
-    {
-        $content = file_get_contents($this->filePath);
-        $formattedValue = $this->formatForFile($value);
-        $pairString = "{$key}={$formattedValue}";
-
-        // Regex replacement to replace existing key while preserving outer spacing
-        $pattern = "/^" . preg_quote($key, '/') . "\s*=.*/m";
-
-        if (preg_match($pattern, $content)) {
-            $newContent = preg_replace($pattern, $pairString, $content);
-        } else {
-            $newContent = rtrim($content) . PHP_EOL . $pairString . PHP_EOL;
+    private function resolve(
+        string $key,
+        array $raw,
+        array &$resolved,
+        array $resolving,
+        bool $override
+    ): mixed {
+        if (array_key_exists($key, $resolved)) {
+            return $resolved[$key];
+        }
+        if (isset($resolving[$key])) {
+            throw new \RuntimeException("Circular environment variable reference involving {$key}.");
         }
 
-        return file_put_contents($this->filePath, $newContent, LOCK_EX) !== false;
-    }
-
-    protected function castValue(string $val): mixed
-    {
-        $lowered = strtolower($val);
-        return match ($lowered) {
-            'true', '(true)' => true,
-            'false', '(false)' => false,
-            'null', '(null)' => null,
-            'empty', '(empty)' => '',
-            default => $val,
-        };
-    }
-
-    protected function stripQuotes(string $val, string $quoteChar): string
-    {
-        if ($quoteChar === '"') {
-            return str_replace(['\"', '\n'], ['"', "\n"], $val);
+        if (!$override && self::get($key, null) !== null) {
+            return self::get($key);
         }
-        return str_replace("\'", "'", $val);
+        if (!array_key_exists($key, $raw)) {
+            return self::get($key, '');
+        }
+
+        $entry = $raw[$key];
+        $resolving[$key] = true;
+        $value = $entry['value'];
+        if ($entry['quoted'] !== "'") {
+            $value = preg_replace_callback(
+                '/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/',
+                fn (array $matches): string => self::stringify(
+                    $this->resolve($matches[1], $raw, $resolved, $resolving, $override)
+                ),
+                $value
+            );
+        }
+
+        if ($entry['quoted'] === null) {
+            $value = match (strtolower($value)) {
+                'true', '(true)' => true,
+                'false', '(false)' => false,
+                'null', '(null)' => null,
+                default => $value,
+            };
+        }
+
+        $resolved[$key] = $value;
+        return $value;
     }
 
-    protected function formatForFile(mixed $value): string
+    private static function stringify(mixed $value): string
     {
         if (is_bool($value)) {
             return $value ? 'true' : 'false';
         }
         if ($value === null) {
-            return 'null';
+            return '';
         }
-        $strVal = (string) $value;
-        if (str_contains($strVal, "\n") || str_contains($strVal, ' ') || str_contains($strVal, '#')) {
-            return '"' . str_replace(['"', "\n"], ['\"', "\n"], $strVal) . '"';
+        if (is_scalar($value)) {
+            return (string) $value;
         }
+        throw new \InvalidArgumentException('Environment values must be scalar or null.');
+    }
 
-        return $strVal;
+    private static function validateKey(string $key): void
+    {
+        if (preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/', $key) !== 1) {
+            throw new \InvalidArgumentException("Invalid environment variable name: {$key}");
+        }
     }
 }

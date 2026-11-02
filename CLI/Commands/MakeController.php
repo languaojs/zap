@@ -1,4 +1,7 @@
 <?php
+/**
+ * Part of the Zap PHP Framework.
+ */
 
 namespace Zap\CLI\Commands;
 
@@ -14,14 +17,14 @@ class MakeController extends Command
     {
         if (empty($args) || in_array('-h', $args) || in_array('--help', $args)) {
             $this->printUsage();
-            return;
+            return empty($args) ? false : null;
         }
 
         $name = $args[0];
 
-        if (str_starts_with($name, '-')) {
+        if (!$this->validClassPath($name)) {
             $this->line("Controller name is required.", 'red');
-            return;
+            return false;
         }
 
         $this->createController($name);
@@ -29,7 +32,12 @@ class MakeController extends Command
 
     protected function createController(string $name): void
     {
-        $path = BASE_PATH . "/app/Controllers/{$name}.php";
+        $parts = explode('/', str_replace('\\', '/', $name));
+        $className = array_pop($parts);
+        $namespace = 'Zap\\App\\Controllers' . ($parts === [] ? '' : '\\' . implode('\\', $parts));
+        $relativePath = implode(DIRECTORY_SEPARATOR, [...$parts, $className]) . '.php';
+        $path = BASE_PATH . DIRECTORY_SEPARATOR . 'app' . DIRECTORY_SEPARATOR . 'Controllers'
+            . DIRECTORY_SEPARATOR . $relativePath;
 
         if (file_exists($path)) {
             $this->line("Controller '{$name}' already exists.", 'yellow');
@@ -43,16 +51,37 @@ class MakeController extends Command
             return;
         }
 
+        $viewDir = 'pages.' . implode('.', array_map(
+            static fn (string $segment): string => strtolower(preg_replace('/Controller$/', '', $segment)),
+            [...$parts, $className]
+        )) . '.index';
         $content = str_replace(
-            ['{{ClassName}}', '{{ViewDir}}'],
-            [$name, strtolower($name . '/index')],
+            ['{{Namespace}}', '{{ClassName}}', '{{ViewDir}}'],
+            [$namespace, $className, $viewDir],
             $stub['data']
         );
 
-        touch($path);
-        $this->put_content($path, $content);
+        $result = $this->put_content($path, $content);
+        if ($result['error'] !== 0) {
+            $this->line($result['message'], 'red');
+            return;
+        }
 
-        $this->line("✔ Controller created: {$path}", 'green');
+        $this->line("Controller created: {$path}", 'green');
+    }
+
+    private function validClassPath(string $name): bool
+    {
+        $name = str_replace('\\', '/', $name);
+        if (str_starts_with($name, '/') || str_contains($name, '..')) {
+            return false;
+        }
+        foreach (explode('/', $name) as $part) {
+            if (preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/', $part) !== 1) {
+                return false;
+            }
+        }
+        return true;
     }
 
     protected function printUsage(): void

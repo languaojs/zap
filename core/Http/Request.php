@@ -1,156 +1,155 @@
 <?php
+/**
+ * Part of the Zap PHP Framework.
+ */
 
 namespace Zap\Core\Http;
 
-class Request
+final class Request
 {
-    protected array $get;
-    protected array $post;
-    protected array $server;
-    protected array $files;
-    protected array $headers;
-    protected array $json = [];
+    private array $query;
+    private array $body;
+    private array $server;
+    private array $files;
+    private array $headers;
+    private string $method;
+    private string $path;
+    private string $basePath;
 
     public function __construct(
-        array $get,
-        array $post,
-        array $server,
-        array $files
+        array $query = [],
+        array $body = [],
+        array $server = [],
+        array $files = [],
+        array $headers = []
     ) {
-        $this->get    = $get;
-        $this->post   = $post;
+        $this->query = $query;
+        $this->body = $body;
         $this->server = $server;
-        $this->files  = $files;
+        $this->files = $files;
+        $this->headers = array_change_key_case($headers, CASE_LOWER);
+        $this->method = strtoupper((string) ($server['REQUEST_METHOD'] ?? 'GET'));
 
-        $this->headers = $this->parseHeaders();
-        $this->parseJson();
+        if ($this->method === 'POST' && isset($body['_method']) && is_string($body['_method'])) {
+            $override = strtoupper($body['_method']);
+            if (in_array($override, ['PUT', 'PATCH', 'DELETE'], true)) {
+                $this->method = $override;
+            }
+        }
+
+        $uri = (string) ($server['REQUEST_URI'] ?? '/');
+        $path = parse_url($uri, PHP_URL_PATH);
+        $this->basePath = self::detectBasePath((string) ($server['SCRIPT_NAME'] ?? ''));
+        $normalizedPath = self::normalizePath(is_string($path) ? $path : '/');
+        if ($this->basePath !== '' && $normalizedPath === $this->basePath) {
+            $normalizedPath = '/';
+        } elseif ($this->basePath !== '' && str_starts_with($normalizedPath, $this->basePath . '/')) {
+            $normalizedPath = substr($normalizedPath, strlen($this->basePath)) ?: '/';
+        }
+        $this->path = self::normalizePath($normalizedPath);
     }
 
-    public static function capture(): static
+    public static function capture(): self
     {
-        return new static($_GET, $_POST, $_SERVER, $_FILES);
+        $headers = function_exists('getallheaders') ? getallheaders() : [];
+        $contentType = $_SERVER['CONTENT_TYPE'] ?? '';
+        $raw = file_get_contents('php://input');
+        $body = $_POST;
+
+        if (str_contains(strtolower($contentType), 'application/json') && $raw !== false && $raw !== '') {
+            $decoded = json_decode($raw, true);
+            if (json_last_error() === JSON_ERROR_NONE && is_array($decoded)) {
+                $body = $decoded;
+            }
+        } elseif (in_array(strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET'), ['PUT', 'PATCH', 'DELETE'], true)
+            && str_contains(strtolower($contentType), 'application/x-www-form-urlencoded')
+            && $raw !== false
+        ) {
+            parse_str($raw, $body);
+        }
+
+        return new self($_GET, $body, $_SERVER, $_FILES, is_array($headers) ? $headers : []);
     }
 
-    /**
-     * Get the real or spoofed HTTP request method.
-     */
+    public static function normalizePath(string $path): string
+    {
+        $path = '/' . trim($path, '/');
+        return $path === '/' ? '/' : rtrim($path, '/');
+    }
+
     public function method(): string
     {
-        $method = strtoupper($this->server['REQUEST_METHOD'] ?? 'GET');
-
-        // Method override is only checked during POST requests
-        if ($method === 'POST') {
-            // 1. Check for _method in form data or JSON body
-            $override = $this->post['_method']
-                ?? $this->json['_method']
-                ?? null;
-
-            if ($override) {
-                return strtoupper((string) $override);
-            }
-
-            // 2. Check for X-HTTP-Method-Override header (useful for AJAX)
-            $headerOverride = $this->header('X-HTTP-METHOD-OVERRIDE');
-            if ($headerOverride) {
-                return strtoupper((string) $headerOverride);
-            }
-        }
-
-        return $method;
+        return $this->method;
     }
 
-    public function uri(): string
+    public function path(): string
     {
-        $uri = parse_url($this->server['REQUEST_URI'] ?? '/', PHP_URL_PATH);
-        $scriptName = $this->server['SCRIPT_NAME'] ?? $this->server['PHP_SELF'] ?? '';
-
-        // Standardize slashes
-        $uri = str_replace('\\', '/', $uri);
-        $scriptName = str_replace('\\', '/', $scriptName);
-
-        $publicDir = dirname($scriptName);
-        $projectDir = dirname($publicDir);
-
-        // 1. Strip /public if present in URI
-        if ($publicDir !== '/' && $publicDir !== '.' && str_starts_with($uri, $publicDir)) {
-            $uri = substr($uri, strlen($publicDir));
-        }
-        // 2. Strip parent directory (e.g. /zap) if present in URI
-        elseif ($projectDir !== '/' && $projectDir !== '.' && str_starts_with($uri, $projectDir)) {
-            $uri = substr($uri, strlen($projectDir));
-        }
-
-        $uri = trim($uri, '/');
-
-        return $uri === '' ? '/' : '/' . $uri;
+        return $this->path;
     }
 
-    public function ip(): ?string
+    public function basePath(): string
     {
-        return $this->server['REMOTE_ADDR'] ?? null;
+        return $this->basePath;
     }
 
-    public function input(string $key, $default = null)
+    public function query(?string $key = null, mixed $default = null): mixed
     {
-        return $this->post[$key]
-            ?? $this->get[$key]
-            ?? $this->json[$key]
-            ?? $default;
+        return $key === null ? $this->query : ($this->query[$key] ?? $default);
+    }
+
+    public function input(?string $key = null, mixed $default = null): mixed
+    {
+        $input = array_replace($this->query, $this->body);
+        return $key === null ? $input : ($input[$key] ?? $default);
     }
 
     public function all(): array
     {
-        return array_merge($this->get, $this->post, $this->json);
+        return array_replace($this->query, $this->body);
     }
 
-    public function file(string $key)
+    public function file(?string $key = null): mixed
     {
-        return $this->files[$key] ?? null;
+        return $key === null ? $this->files : ($this->files[$key] ?? null);
     }
 
-    protected function parseHeaders(): array
+    public function header(string $name, mixed $default = null): mixed
     {
-        $headers = [];
+        return $this->headers[strtolower($name)] ?? $default;
+    }
 
-        foreach ($this->server as $key => $value) {
-            if (str_starts_with($key, 'HTTP_')) {
-                $name = str_replace('_', '-', substr($key, 5));
-                $headers[$name] = $value;
+    public function headers(): array
+    {
+        return $this->headers;
+    }
+
+    public function wantsJson(): bool
+    {
+        return str_contains(strtolower((string) $this->header('accept', '')), 'application/json');
+    }
+
+    public function server(string $key, mixed $default = null): mixed
+    {
+        return $this->server[$key] ?? $default;
+    }
+
+    public function ip(): ?string
+    {
+        $ip = $this->server['REMOTE_ADDR'] ?? null;
+        return is_string($ip) ? $ip : null;
+    }
+
+    private static function detectBasePath(string $scriptName): string
+    {
+        $scriptPath = self::normalizePath(parse_url($scriptName, PHP_URL_PATH) ?: '');
+        foreach (['/public/index.php', '/index.php', '/dev-server.php'] as $suffix) {
+            if ($scriptPath === $suffix) {
+                return '';
+            }
+            if (str_ends_with($scriptPath, $suffix)) {
+                return self::normalizePath(substr($scriptPath, 0, -strlen($suffix)));
             }
         }
-
-        return $headers;
-    }
-
-    public function header(string $key, $default = null)
-    {
-        $key = strtoupper($key);
-        return $this->headers[$key] ?? $default;
-    }
-
-    protected function parseJson(): void
-    {
-        $contentType = $this->header('CONTENT-TYPE', '');
-
-        if (str_contains($contentType, 'application/json')) {
-            $this->json = json_decode(file_get_contents('php://input'), true) ?? [];
-        }
-    }
-
-    public function ajax(): bool
-    {
-        return strtolower($this->header('X-REQUESTED-WITH', '')) === 'xmlhttprequest';
-    }
-
-    /**
-     * Determine if the incoming request expects or prefers a JSON response.
-     */
-    public function expectsJson(): bool
-    {
-        $accept = $this->header('ACCEPT', '');
-        $requestedWith = $this->header('X-REQUESTED-WITH', '');
-
-        return str_contains(strtolower($accept), 'application/json')
-            || strtolower($requestedWith) === 'xmlhttprequest';
+        return '';
     }
 }

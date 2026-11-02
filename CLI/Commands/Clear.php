@@ -1,4 +1,7 @@
 <?php
+/**
+ * Part of the Zap PHP Framework.
+ */
 
 namespace Zap\CLI\Commands;
 
@@ -50,6 +53,7 @@ class Clear extends Command
                 if (!empty($flags['session'])) return $this->clearSessions($cleaner);
 
                 $this->printUsage();
+                return false;
         }
     }
 
@@ -105,11 +109,18 @@ class Clear extends Command
 
     protected function clearAll(Cleaner $cleaner): void
     {
-        $this->clearLogs($cleaner);
-        $this->clearSessions($cleaner);
-        $this->clearCache($cleaner);
+        $result = $cleaner->clearAll();
+        if (!$result['success']) {
+            $this->line($result['message'], 'red');
+            foreach ($result['details'] as $operation => $detail) {
+                if (!$detail['success']) {
+                    $this->line("{$operation}: {$detail['message']}", 'yellow');
+                }
+            }
+            return;
+        }
 
-        echo $this->text("✔ All resources cleared successfully!\n", 'cyan');
+        $this->line('All resources cleared successfully.', 'cyan');
     }
 
     protected function clearCustomDir(Cleaner $cleaner, ?string $dir): void
@@ -126,7 +137,7 @@ class Clear extends Command
             return;
         }
 
-        echo $this->text("✔ Directory cleared ({$res['count']} files)\n", 'green');
+        echo $this->text("Directory cleared ({$res['count']} files)\n", 'green');
     }
 
     protected function parseFlags(array $args): array

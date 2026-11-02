@@ -24,7 +24,8 @@
     const csrfToken = metaTag?.getAttribute('content');
     if (!csrfToken) return;
 
-    const forms = root.querySelectorAll ? root.querySelectorAll('form') : [];
+    // Fix: Wrap the NodeList in Array.from() so it supports .push()
+    const forms = root.querySelectorAll ? Array.from(root.querySelectorAll('form')) : [];
     if (root.nodeType === Node.ELEMENT_NODE && root.tagName === 'FORM') {
       forms.push(root);
     }

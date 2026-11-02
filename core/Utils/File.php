@@ -1,4 +1,7 @@
 <?php
+/**
+ * Part of the Zap PHP Framework.
+ */
 
 namespace Zap\Core\Utils;
 
@@ -14,25 +17,16 @@ class File
     protected array $upload_messages = [];
     protected array $upload_data = [];
     protected array $delete_file_messages = [];
-    protected string $baseUrl;
-    protected string $devServer;
+    protected string $baseUrl = '';
+    protected string $devServer = '';
 
     public function __construct()
     {
-        $this->baseUrl = base_url();
-        $this->devServer = config('app.dev_server');
-        // $this->devServer = AppConfig::getDevServer();
     }
 
     protected function base_url(string $path = ''): string
     {
-        $base = rtrim($this->baseUrl, '/');
-
-        if ($path === '') {
-            return $base;
-        }
-
-        return $base . '/' . ltrim($path, '/');
+        return base_url($path);
     }
 
     /**
@@ -41,13 +35,21 @@ class File
 
     public function get_media(string $path): ?string
     {
-        $cleanPath = ltrim($path, '/\\');
-        $fullPath = BASE_PATH . '/public/media/' . $cleanPath;
-        $prefix = $this->devServer === 'NATIVE' ? 'media/' : '/public/media/';
-        if ($path === '' || !file_exists($fullPath)) {
-            return $this->base_url($prefix . 'media-not-found.png');
+        $cleanPath = str_replace('\\', '/', ltrim($path, '/\\'));
+        if ($cleanPath === '' || preg_match('#(^|/)\.\.?(/|$)#', $cleanPath) === 1) {
+            return $this->base_url('media/media-not-found.png');
         }
-        return $this->base_url($prefix . $cleanPath);
+
+        $mediaRoot = BASE_PATH . DIRECTORY_SEPARATOR . 'public' . DIRECTORY_SEPARATOR . 'media';
+        $resolvedRoot = realpath($mediaRoot);
+        $resolvedFile = realpath($mediaRoot . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $cleanPath));
+        if ($resolvedRoot === false || $resolvedFile === false || !is_file($resolvedFile)
+            || !self::isWithin($resolvedFile, $resolvedRoot)
+        ) {
+            return $this->base_url('media/media-not-found.png');
+        }
+
+        return $this->base_url('media/' . implode('/', array_map('rawurlencode', explode('/', $cleanPath))));
     }
 
     /**
@@ -217,24 +219,37 @@ class File
      */
     protected static function get_safe_path(string $path): ?string
     {
-        // Define allowed root paths
-        $allowedRoots = config('app.allowed_roots');
-
-        // Get canonical path (returns false if file does not exist)
         $realPath = realpath($path);
-
         if ($realPath === false) {
-            return null; // File does not exist
+            return null;
         }
 
-        // Verify the resolved path starts with an allowed base directory
+        $allowedRoots = config('app.allowed_roots', []);
+        if (!is_array($allowedRoots)) {
+            throw new \RuntimeException('config/app.php allowed_roots must be an array.');
+        }
+
         foreach ($allowedRoots as $allowedRoot) {
-            if ($allowedRoot !== false && str_starts_with($realPath, $allowedRoot)) {
+            if (is_string($allowedRoot) && ($realRoot = realpath($allowedRoot)) !== false
+                && self::isWithin($realPath, $realRoot)
+            ) {
                 return $realPath;
             }
         }
 
-        return null; // Path traversal attempt detected!
+        return null;
+    }
+
+    private static function isWithin(string $path, string $root): bool
+    {
+        $path = rtrim($path, '/\\');
+        $root = rtrim($root, '/\\');
+        if (DIRECTORY_SEPARATOR === '\\') {
+            $path = strtolower($path);
+            $root = strtolower($root);
+        }
+
+        return $path === $root || str_starts_with($path, $root . DIRECTORY_SEPARATOR);
     }
 
     public static function delete_file(string $path): array
@@ -291,7 +306,7 @@ class File
     public static function put(string $path, string $data): array
     {
         // 1. Resolve target relative to BASE_PATH if not already absolute
-        $fullPath = str_starts_with($path, BASE_PATH)
+        $fullPath = self::isAbsolutePath($path) && self::isWithin($path, BASE_PATH)
             ? $path
             : BASE_PATH . '/' . ltrim($path, '/\\');
 
@@ -316,7 +331,13 @@ class File
             ];
         }
 
-        $targetFile = $safeDir . '/' . basename($fullPath);
+        $targetFile = $safeDir . DIRECTORY_SEPARATOR . basename($fullPath);
+        if (is_link($targetFile)) {
+            return [
+                'error' => 1,
+                'message' => 'Access denied: symbolic link targets are not allowed.'
+            ];
+        }
 
         // 4. Atomic write with exclusive file lock (LOCK_EX)
         if (@file_put_contents($targetFile, $data, LOCK_EX) !== false) {
@@ -336,7 +357,7 @@ class File
     public static function append(string $path, string $data): array
     {
         // 1. Resolve target relative to BASE_PATH if not already absolute
-        $fullPath = str_starts_with($path, BASE_PATH)
+        $fullPath = self::isAbsolutePath($path) && self::isWithin($path, BASE_PATH)
             ? $path
             : BASE_PATH . '/' . ltrim($path, '/\\');
 
@@ -361,7 +382,13 @@ class File
             ];
         }
 
-        $targetFile = $safeDir . '/' . basename($fullPath);
+        $targetFile = $safeDir . DIRECTORY_SEPARATOR . basename($fullPath);
+        if (is_link($targetFile)) {
+            return [
+                'error' => 1,
+                'message' => 'Access denied: symbolic link targets are not allowed.'
+            ];
+        }
 
         // 4. Add newline delimiter if file exists and has content
         $formattedData = (file_exists($targetFile) && filesize($targetFile) > 0)
@@ -393,7 +420,9 @@ class File
         ];
 
         // Normalize and construct full path relative to BASE_PATH
-        $fullPath = BASE_PATH . '/' . ltrim($path, '/\\');
+        $fullPath = self::isAbsolutePath($path) && self::isWithin($path, BASE_PATH)
+            ? $path
+            : BASE_PATH . '/' . ltrim($path, '/\\');
 
         // Resolve safe path against allowed root directories
         $safePath = static::get_safe_path($fullPath);
@@ -446,7 +475,7 @@ class File
     public static function download(string $path, ?string $customFilename = null): void
     {
         // 1. Resolve full candidate path
-        $fullPath = str_starts_with($path, BASE_PATH)
+        $fullPath = self::isAbsolutePath($path) && self::isWithin($path, BASE_PATH)
             ? $path
             : BASE_PATH . '/' . ltrim($path, '/\\');
 
@@ -459,13 +488,16 @@ class File
         }
 
         // 2. Retrieve allowed download roots (or fall back to allowed_roots)
-        $allowedDownloadRoots = config('app.downloadable_roots');
+        $allowedDownloadRoots = config('app.downloadable_roots', []);
+        if (!is_array($allowedDownloadRoots)) {
+            throw new \RuntimeException('config/app.php downloadable_roots must be an array.');
+        }
 
         // 3. Verify the path resides inside at least ONE allowed directory
         $isAuthorized = false;
         foreach ($allowedDownloadRoots as $root) {
             $realRoot = realpath($root);
-            if ($realRoot !== false && str_starts_with($realPath, $realRoot)) {
+            if ($realRoot !== false && self::isWithin($realPath, $realRoot)) {
                 $isAuthorized = true;
                 break;
             }
@@ -478,7 +510,7 @@ class File
         }
 
         // 4. Set headers and stream binary file
-        $filename = $customFilename ?? basename($realPath);
+        $filename = str_replace(["\r", "\n", '"', '\\', '/'], '_', $customFilename ?? basename($realPath));
         $mimeType = mime_content_type($realPath) ?: 'application/octet-stream';
         $fileSize = filesize($realPath);
 
@@ -495,5 +527,10 @@ class File
 
         readfile($realPath);
         exit;
+    }
+
+    private static function isAbsolutePath(string $path): bool
+    {
+        return preg_match('/^(?:[A-Za-z]:[\\\\\/]|[\\\\\/]{2}|[\\\\\/])/', $path) === 1;
     }
 }

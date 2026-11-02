@@ -1,4 +1,7 @@
 <?php
+/**
+ * Part of the Zap PHP Framework.
+ */
 
 namespace Zap\Core\Utils;
 
@@ -8,8 +11,6 @@ use Exception;
 
 class DateUtil
 {
-    protected static string $defaultTimezone = 'Asia/Jakarta';
-
     /**
      * Mendapatkan instance DateTime saat ini sesuai zona waktu default.
      * 
@@ -17,7 +18,7 @@ class DateUtil
      */
     public static function now(): DateTime
     {
-        return new DateTime('now', new DateTimeZone(self::$defaultTimezone));
+        return new DateTime('now', self::timezone());
     }
 
     /**
@@ -63,7 +64,12 @@ class DateUtil
             $date = 'now';
         }
 
-        return new DateTime($date, new DateTimeZone(self::$defaultTimezone));
+        return new DateTime($date, self::timezone());
+    }
+
+    private static function timezone(): DateTimeZone
+    {
+        return new DateTimeZone((string) config('app.timezone', 'UTC'));
     }
 
     /**
