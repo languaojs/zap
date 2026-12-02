@@ -6,7 +6,7 @@ Zap is a lightweight PHP framework for building web applications. This repositor
 
 ## Requirements
 
-- PHP 8.0 or later
+- PHP 8.0 or later (now compatible with PHP 8.5.12)
 - Composer
 - A PDO driver for your configured database
 - Node.js and npm only if using the optional Vite asset pipeline

@@ -144,7 +144,7 @@ class ArrayEngine
         return $this;
     }
 
-    public function filter(callable $callback = null): static
+    public function filter(?callable $callback = null): static
     {
         $this->array = array_filter($this->array, $callback);
         return $this;

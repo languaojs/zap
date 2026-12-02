@@ -3,7 +3,7 @@
     "description": "A mini, lightweight, secure PHP framework with faster routing and simple syntax.",
     "type": "project",
     "license": "MIT",
-    "version": "1.1.0",
+    "version": "1.1.1",
     "authors": [
         {
             "name": "languaojs",
